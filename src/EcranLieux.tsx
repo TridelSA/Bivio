@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
-import { useState } from 'react';
-import { Alert, Pressable, Share, Switch, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from 'react-native';
 import {
   ajouterHoraire, ajouterLieu, deplacerLieu, nomLieu, supprimerHoraire, supprimerLieu, texteHeure,
   type Etat, type Lieu,
@@ -63,22 +63,25 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
               <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: l.statut === 'maison' ? C.encre : C.fond, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontWeight: '700', color: l.statut === 'maison' ? C.blanc : C.encre }}>{nomLieu(l).slice(0, 1).toUpperCase()}</Text>
               </View>
-              <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: C.encre }}>{nomLieu(l)}</Text>
-              {!l.manuel && l.statut !== 'maison' ? <Text style={{ fontSize: 13, color: C.gris }}>appris</Text> : null}
+              <View style={{ flex: 1, paddingVertical: 10, gap: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: '600', color: C.encre }}>{nomLieu(l)}{!l.manuel && l.statut !== 'maison' ? <Text style={{ fontSize: 13, fontWeight: '400', color: C.gris }}>  appris</Text> : null}</Text>
+                <Adresse lieu={l} />
+              </View>
+              <Text style={{ fontSize: 22, color: C.pale, transform: [{ rotate: ouvert === l.id ? '90deg' : '0deg' }] }}>›</Text>
             </Pressable>
             {ouvert === l.id ? (
               <EditionLieu
                 lieu={l}
                 seuleMaison={l.statut === 'maison' && etat.lieux.filter((x) => x.statut === 'maison').length === 1}
                 onRenommer={(nom) => onChange((e) => { const x = e.lieux.find((y) => y.id === l.id); if (x) { x.nom = nom; x.manuel = true; } })}
-                onDeplacer={(p) => onChange((e) => deplacerLieu(e, l.id, p))}
+                onDeplacer={(p, adresse) => onChange((e) => deplacerLieu(e, l.id, p, adresse))}
                 onSupprimer={() => { setOuvert(null); onChange((e) => supprimerLieu(e, l.id)); }}
               />
             ) : null}
           </View>
         ))}
         {ajout ? (
-          <AjoutLieu onAnnuler={() => setAjout(false)} onAjouter={(p, nom, maison) => { setAjout(false); onChange((e) => { ajouterLieu(e, p, nom, maison); }); }} />
+          <AjoutLieu onAnnuler={() => setAjout(false)} onAjouter={(p, nom, maison, adresse) => { setAjout(false); onChange((e) => { ajouterLieu(e, p, nom, maison, adresse); }); }} />
         ) : (
           <Pressable onPress={() => setAjout(true)} style={{ height: 52, borderRadius: 18, borderWidth: 2, borderStyle: 'dashed', borderColor: '#CFCCC4', alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ fontSize: 16, fontWeight: '600', color: C.gris }}>+ Ajouter un lieu</Text>
@@ -189,17 +192,22 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
 /* ---------- Modifier un lieu ---------- */
 
 function EditionLieu({ lieu, seuleMaison, onRenommer, onDeplacer, onSupprimer }: {
-  lieu: Lieu; seuleMaison: boolean; onRenommer: (n: string) => void; onDeplacer: (p: Point) => void; onSupprimer: () => void;
+  lieu: Lieu; seuleMaison: boolean; onRenommer: (n: string) => void; onDeplacer: (p: Point, adresse?: string) => void; onSupprimer: () => void;
 }) {
   const [nom, setNom] = useState(nomLieu(lieu));
   const [deplacer, setDeplacer] = useState(false);
   return (
     <View style={{ padding: 16, paddingTop: 4, gap: 10, borderTopWidth: 1, borderTopColor: C.ligne }}>
+      <Text style={etiquette}>Nom</Text>
       <TextInput value={nom} onChangeText={setNom} onEndEditing={() => nom.trim() && onRenommer(nom.trim())} style={champ} />
       {deplacer ? (
-        <ChoixPosition onPoint={(p) => { setDeplacer(false); onDeplacer(p); }} />
+        <>
+          <Text style={etiquette}>Nouvelle adresse</Text>
+          <ChoixPosition onPoint={(p, adresse) => { setDeplacer(false); onDeplacer(p, adresse); }} />
+          <Petit texte="Annuler" onPress={() => setDeplacer(false)} />
+        </>
       ) : (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Petit texte="Changer l'adresse" onPress={() => setDeplacer(true)} />
           {!seuleMaison ? (
             <Petit
@@ -219,7 +227,7 @@ function EditionLieu({ lieu, seuleMaison, onRenommer, onDeplacer, onSupprimer }:
 
 /* ---------- Ajouter un lieu ---------- */
 
-function AjoutLieu({ onAjouter, onAnnuler }: { onAjouter: (p: Point, nom: string, maison: boolean) => void; onAnnuler: () => void }) {
+function AjoutLieu({ onAjouter, onAnnuler }: { onAjouter: (p: Point, nom: string, maison: boolean, adresse?: string) => void; onAnnuler: () => void }) {
   const [nom, setNom] = useState('');
   const [maison, setMaison] = useState(false);
   return (
@@ -229,14 +237,14 @@ function AjoutLieu({ onAjouter, onAnnuler }: { onAjouter: (p: Point, nom: string
         <Puce texte="Lieu" actif={!maison} onPress={() => setMaison(false)} />
         <Puce texte="Maison" actif={maison} onPress={() => setMaison(true)} />
       </View>
-      <ChoixPosition onPoint={(p) => onAjouter(p, nom.trim() || (maison ? 'Maison' : 'Lieu'), maison)} />
+      <ChoixPosition onPoint={(p, adresse) => onAjouter(p, nom.trim() || (maison ? 'Maison' : 'Lieu'), maison, adresse)} />
       <Petit texte="Annuler" onPress={onAnnuler} />
     </View>
   );
 }
 
 /* Choisir un endroit : recherche d'adresse ou position actuelle. */
-function ChoixPosition({ onPoint }: { onPoint: (p: Point) => void }) {
+function ChoixPosition({ onPoint }: { onPoint: (p: Point, adresse?: string) => void }) {
   const [texte, setTexte] = useState('');
   const [res, setRes] = useState<Resultat[]>([]);
   const [msg, setMsg] = useState('');
@@ -266,7 +274,7 @@ function ChoixPosition({ onPoint }: { onPoint: (p: Point) => void }) {
     <View style={{ gap: 8 }}>
       <TextInput value={texte} onChangeText={setTexte} onSubmitEditing={chercher} placeholder="Adresse ou nom du lieu" placeholderTextColor="#9A9DA3" returnKeyType="search" style={champ} />
       {res.map((r, i) => (
-        <Pressable key={i} onPress={() => onPoint(r.point)} style={{ padding: 12, borderRadius: 14, backgroundColor: C.fond }}>
+        <Pressable key={i} onPress={() => onPoint(r.point, [r.nom, r.detail].filter(Boolean).join(', '))} style={{ padding: 12, borderRadius: 14, backgroundColor: C.fond }}>
           <Text style={{ fontSize: 15, fontWeight: '600', color: C.encre }}>{r.nom}</Text>
           {r.detail ? <Text style={{ fontSize: 13, color: C.gris }}>{r.detail}</Text> : null}
         </Pressable>
@@ -307,11 +315,7 @@ function AjoutHoraire({ lieux, onAjouter, onAnnuler }: {
         ))}
       </View>
       <Text style={etiquette}>vers</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 20 }}>
-        <Pressable onPress={() => setMinute((m) => (m + 1440 - 15) % 1440)} style={rond}><Text style={{ fontSize: 22, color: C.encre }}>−</Text></Pressable>
-        <Text style={{ fontSize: 36, fontWeight: '700', color: C.encre, minWidth: 110, textAlign: 'center' }}>{texteHeure(minute)}</Text>
-        <Pressable onPress={() => setMinute((m) => (m + 15) % 1440)} style={rond}><Text style={{ fontSize: 22, color: C.encre }}>+</Text></Pressable>
-      </View>
+      <ChoixHeure minute={minute} onChange={setMinute} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Petit texte="Annuler" onPress={onAnnuler} />
         <Pressable disabled={!pret} onPress={() => pret && onAjouter(de!, vers!, jours, minute)} style={{ flex: 1, height: 44, borderRadius: 22, backgroundColor: pret ? C.encre : '#B3B1AA', alignItems: 'center', justifyContent: 'center' }}>
@@ -350,4 +354,48 @@ function Petit({ texte, onPress, rouge }: { texte: string; onPress: () => void; 
 
 const champ = { height: 48, borderRadius: 14, backgroundColor: C.fond, paddingHorizontal: 14, fontSize: 16, color: C.encre } as const;
 const etiquette = { fontSize: 14, fontWeight: '600', color: C.gris } as const;
-const rond = { width: 48, height: 48, borderRadius: 24, backgroundColor: C.fond, alignItems: 'center', justifyContent: 'center' } as const;
+
+/* L'heure en deux touches : l'heure (bande qui défile), puis les minutes. */
+function ChoixHeure({ minute, onChange }: { minute: number; onChange: (m: number) => void }) {
+  const h = Math.floor(minute / 60);
+  const mm = minute % 60;
+  const HEURES = Array.from({ length: 24 }, (_, i) => (i + 5) % 24); // de 5h à 4h
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={{ fontSize: 36, fontWeight: '700', color: C.encre, textAlign: 'center' }}>{texteHeure(minute)}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentOffset={{ x: Math.max(0, HEURES.indexOf(h) - 2) * 52, y: 0 }} contentContainerStyle={{ gap: 6 }}>
+        {HEURES.map((x) => (
+          <Pressable key={x} onPress={() => onChange(x * 60 + mm)} style={{ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: x === h ? C.encre : C.fond }}>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: x === h ? C.blanc : C.encre }}>{x}h</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {[0, 15, 30, 45].map((x) => (
+          <Pressable key={x} onPress={() => onChange(h * 60 + x)} style={{ flex: 1, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: x === mm ? C.encre : C.fond }}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: x === mm ? C.blanc : C.encre }}>:{String(x).padStart(2, '0')}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/* L'adresse d'un lieu, en petit sous son nom. Celle choisie, sinon retrouvée d'après le point. */
+function Adresse({ lieu }: { lieu: Lieu }) {
+  const [texte, setTexte] = useState(lieu.adresse ?? '');
+  useEffect(() => {
+    if (lieu.adresse) { setTexte(lieu.adresse); return; }
+    let vivant = true;
+    Location.reverseGeocodeAsync({ latitude: lieu.lat, longitude: lieu.lon })
+      .then(([a]) => {
+        if (!vivant || !a) return;
+        const rue = [a.street, a.streetNumber].filter(Boolean).join(' ');
+        const ville = [a.postalCode, a.city].filter(Boolean).join(' ');
+        setTexte([rue, ville].filter(Boolean).join(', '));
+      })
+      .catch(() => {});
+    return () => { vivant = false; };
+  }, [lieu.adresse, lieu.lat, lieu.lon]);
+  return texte ? <Text numberOfLines={1} style={{ fontSize: 13, color: C.gris }}>{texte}</Text> : null;
+}

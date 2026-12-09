@@ -26,6 +26,7 @@ export type Lieu = {
   visites: number[];
   minutesTotal: number;
   manuel?: boolean;  // ajouté par l'utilisateur : jamais oublié automatiquement
+  adresse?: string;  // telle que choisie (recherche) ; sinon retrouvée à l'affichage
 };
 
 /* Un horaire : « je pars de A vers B tel jour vers telle heure ». bivio l'ajuste tout seul d'après tes vrais départs. */
@@ -109,30 +110,31 @@ export async function effacerEtat() {
   await AsyncStorage.removeItem(CLE);
 }
 
-export function definirMaison(e: Etat, p: Point) {
+export function definirMaison(e: Etat, p: Point, adresse?: string) {
   e.lieux = [
-    { id: 'maison', lat: p.lat, lon: p.lon, nom: 'Maison', statut: 'maison', visites: [], minutesTotal: 0, manuel: true },
+    { id: 'maison', lat: p.lat, lon: p.lon, nom: 'Maison', statut: 'maison', visites: [], minutesTotal: 0, manuel: true, adresse },
     ...e.lieux.filter((l) => l.id !== 'maison'),
   ];
 }
 
 /* Ajouter un lieu à la main : une autre maison, le travail, la salle de sport… */
-export function ajouterLieu(e: Etat, p: Point, nom: string, estMaison: boolean): Lieu {
+export function ajouterLieu(e: Etat, p: Point, nom: string, estMaison: boolean, adresse?: string): Lieu {
   const existant = lieuProche(e, p);
   if (existant) {
     existant.nom = nom;
+    existant.adresse = adresse ?? existant.adresse;
     existant.statut = estMaison ? 'maison' : 'garde';
     existant.manuel = true;
     return existant;
   }
-  const l: Lieu = { id: `u${Date.now()}`, lat: p.lat, lon: p.lon, nom, statut: estMaison ? 'maison' : 'garde', visites: [], minutesTotal: 0, manuel: true };
+  const l: Lieu = { id: `u${Date.now()}`, lat: p.lat, lon: p.lon, nom, statut: estMaison ? 'maison' : 'garde', visites: [], minutesTotal: 0, manuel: true, adresse };
   e.lieux.push(l);
   return l;
 }
 
-export function deplacerLieu(e: Etat, id: string, p: Point) {
+export function deplacerLieu(e: Etat, id: string, p: Point, adresse?: string) {
   const l = e.lieux.find((x) => x.id === id);
-  if (l) { l.lat = p.lat; l.lon = p.lon; }
+  if (l) { l.lat = p.lat; l.lon = p.lon; l.adresse = adresse; }
 }
 
 export function supprimerLieu(e: Etat, id: string) {

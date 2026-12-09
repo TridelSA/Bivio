@@ -1,7 +1,7 @@
 import * as Updates from 'expo-updates';
 
 /* Numéro affiché en bas de l'écran Lieux. À augmenter de 1 à chaque envoi sur GitHub. */
-export const VERSION = 12;
+export const VERSION = 13;
 
 export function texteVersion(): string {
   const d = Updates.createdAt;

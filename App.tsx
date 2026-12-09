@@ -56,7 +56,7 @@ export default function App() {
   if (!config || !etat) return <Centre><ActivityIndicator color={C.encre} /></Centre>;
 
   if (!etat.lieux.some((l) => l.statut === 'maison')) {
-    return <EcranMaison onPoint={async (p) => setEtat(await modifierEtat((e) => definirMaison(e, p)))} />;
+    return <EcranMaison onPoint={async (p, adresse) => setEtat(await modifierEtat((e) => definirMaison(e, p, adresse)))} />;
   }
   const changer = async (f: (e: Etat) => void) => { const e = await modifierEtat(f); setEtat(e); if (config.autorisationsFaites) demarrerSurveillance(e).catch(() => {}); };
 
@@ -109,7 +109,7 @@ export default function App() {
 
 /* ---------- Écrans ---------- */
 
-function EcranMaison({ onPoint }: { onPoint: (p: Point) => void }) {
+function EcranMaison({ onPoint }: { onPoint: (p: Point, adresse?: string) => void }) {
   const [charge, setCharge] = useState(false);
   const [erreur, setErreur] = useState('');
   const [texte, setTexte] = useState('');
@@ -158,7 +158,7 @@ function EcranMaison({ onPoint }: { onPoint: (p: Point) => void }) {
           style={{ height: 56, borderRadius: 18, backgroundColor: C.blanc, paddingHorizontal: 18, fontSize: 17, color: C.encre }}
         />
         {resultats.map((r, i) => (
-          <Pressable key={i} onPress={() => onPoint(r.point)} style={({ pressed }) => ({ borderRadius: 18, backgroundColor: C.blanc, padding: 16, opacity: pressed ? 0.6 : 1 })}>
+          <Pressable key={i} onPress={() => onPoint(r.point, [r.nom, r.detail].filter(Boolean).join(', '))} style={({ pressed }) => ({ borderRadius: 18, backgroundColor: C.blanc, padding: 16, opacity: pressed ? 0.6 : 1 })}>
             <Text style={{ fontSize: 16, fontWeight: '600', color: C.encre }}>{r.nom}</Text>
             {r.detail ? <Text style={{ fontSize: 14, color: C.gris, marginTop: 2 }}>{r.detail}</Text> : null}
           </Pressable>
