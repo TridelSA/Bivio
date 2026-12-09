@@ -1,0 +1,55 @@
+# À chaque push sur main : mise à jour envoyée au téléphone (EAS Update, ~3 min).
+# Bouton « Run workflow » avec « build » coché : nouvelle app complète (quand un module natif change).
+# Premier passage : crée le projet Expo (package.json, versions compatibles) et le remet dans le dépôt.
+name: bivio
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Nouvelle app complète (build iOS)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Créer le projet Expo (première fois seulement)
+        if: ${{ hashFiles('package.json') == '' }}
+        run: |
+          npx --yes create-expo-app@latest /tmp/base --template blank-typescript --no-install
+          cp /tmp/base/package.json .
+          [ -f tsconfig.json ] || cp /tmp/base/tsconfig.json .
+          npm install
+          npx expo install expo-location expo-task-manager expo-notifications expo-background-task @react-native-async-storage/async-storage expo-splash-screen expo-updates expo-status-bar
+          git config user.name "bivio-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json tsconfig.json
+          git commit -m "Projet Expo initial"
+          git push
+
+      - name: Installer
+        run: npm ci
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Mise à jour du téléphone
+        if: ${{ !inputs.build }}
+        run: eas update --branch preview --environment preview --message "${{ github.event.head_commit.message || 'manuel' }}" --non-interactive
+
+      - name: Nouvelle app complète
+        if: ${{ inputs.build }}
+        run: eas build --profile preview --platform ios --non-interactive --no-wait

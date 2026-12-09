@@ -1,0 +1,143 @@
+import { TOMTOM_KEY } from './config';
+import type { Point } from './storage';
+
+export type EtatTrajet = {
+  minutes: number;          // temps de trajet avec le trafic actuel
+  normalMinutes: number;    // temps sans aucun trafic
+  habituelMinutes: number;  // temps habituel à cette heure-ci, ce jour-là (historique TomTom)
+  retardMinutes: number;    // ce qu'on perd EN PLUS de d'habitude
+  cause?: string;           // « Accident », « Bouchon »…
+  fermee: boolean;          // route fermée sur le trajet
+  accident: boolean;
+  alerte: boolean;          // vrai si ça vaut une notification
+  seuil: number;            // retard minimum pour prévenir
+  ou?: Point;               // début de la perturbation principale
+  longueurKm?: number;      // longueur de la perturbation
+};
+
+// Codes de cause TPEG renvoyés par TomTom (les plus utiles).
+const CAUSES: Record<number, string> = {
+  2: 'Accident',
+  8: 'Incendie',
+  10: 'Objet sur la chaussée',
+};
+
+const CATEGORIES: Record<string, string> = {
+  JAM: 'Bouchon',
+  ROAD_CLOSURE: 'Route fermée',
+  OTHER: 'Perturbation',
+};
+
+export type Resultat = { nom: string; detail: string; point: Point };
+
+// Recherche d'une adresse ou d'un lieu (ex. « Tridel Lausanne »), en Suisse.
+export async function chercherLieu(texte: string): Promise<Resultat[]> {
+  const url =
+    `https://api.tomtom.com/search/2/search/${encodeURIComponent(texte)}.json` +
+    `?key=${TOMTOM_KEY}&countrySet=CH&limit=4&language=fr-FR`;
+  const json = await appeler(url);
+  return (json.results ?? []).map((r: any) => ({
+    nom: r.poi?.name ?? r.address?.streetName ?? r.address?.freeformAddress ?? texte,
+    detail: r.address?.freeformAddress ?? '',
+    point: { lat: r.position.lat, lon: r.position.lon },
+  }));
+}
+
+/*
+  TomTom refuse les rafales (erreur 429). Toutes les demandes passent donc dans une file,
+  espacées d'au moins 1,2 s, avec un nouvel essai après une pause si TomTom dit « trop vite ».
+  Et un même trajet demandé deux fois en 3 min n'appelle TomTom qu'une fois.
+*/
+const ESPACE_MS = 1200;
+const CACHE_MS = 3 * 60_000;
+let fileTomTom: Promise<unknown> = Promise.resolve();
+let dernierAppel = 0;
+const cache = new Map<string, { t: number; etat: EtatTrajet }>();
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function appeler(url: string): Promise<any> {
+  const tour = fileTomTom.then(async () => {
+    for (let essai = 0; essai < 3; essai++) {
+      const attente = dernierAppel + ESPACE_MS - Date.now();
+      if (attente > 0) await pause(attente);
+      dernierAppel = Date.now();
+      const rep = await fetch(url);
+      if (rep.status === 429) { await pause(2000 * (essai + 1)); continue; }
+      if (!rep.ok) throw new Error(`TomTom ${rep.status}`);
+      return rep.json();
+    }
+    throw new Error('TomTom 429');
+  });
+  fileTomTom = tour.catch(() => {});
+  return tour;
+}
+
+export async function verifierTrajet(de: Point, vers: Point): Promise<EtatTrajet> {
+  // Arrondi à ~300 m : deux demandes depuis presque le même endroit = même réponse.
+  const cle = `${de.lat.toFixed(3)},${de.lon.toFixed(3)}>${vers.lat.toFixed(3)},${vers.lon.toFixed(3)}`;
+  const deja = cache.get(cle);
+  if (deja && Date.now() - deja.t < CACHE_MS) return deja.etat;
+  const etat = await calculer(de, vers);
+  cache.set(cle, { t: Date.now(), etat });
+  if (cache.size > 30) cache.delete(cache.keys().next().value!);
+  return etat;
+}
+
+async function calculer(de: Point, vers: Point): Promise<EtatTrajet> {
+  const url =
+    `https://api.tomtom.com/routing/1/calculateRoute/` +
+    `${de.lat},${de.lon}:${vers.lat},${vers.lon}/json` +
+    `?key=${TOMTOM_KEY}&traffic=true&travelMode=car` +
+    `&computeTravelTimeFor=all&sectionType=traffic&language=fr-FR`;
+
+  const json = await appeler(url);
+  const route = json.routes?.[0];
+  if (!route) throw new Error('Aucun itinéraire');
+
+  const s = route.summary;
+  const minutes = Math.round(s.travelTimeInSeconds / 60);
+  const normalMinutes = Math.round((s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds) / 60);
+  // Le bouchon de 17h qu'il y a tous les jours n'est pas une surprise : on compare à l'habitude.
+  const habituelMinutes = s.historicTrafficTravelTimeInSeconds != null
+    ? Math.round(s.historicTrafficTravelTimeInSeconds / 60)
+    : normalMinutes;
+  const retardMinutes = Math.max(0, minutes - habituelMinutes);
+
+  // La perturbation la plus gênante, sans les travaux.
+  const sections: any[] = (route.sections ?? []).filter(
+    (x: any) => x.sectionType === 'TRAFFIC' && x.simpleCategory !== 'ROAD_WORK',
+  );
+  sections.sort((a, b) => (b.delayInSeconds ?? 0) - (a.delayInSeconds ?? 0));
+  const pire = sections[0];
+  let cause: string | undefined;
+  let ou: Point | undefined;
+  let longueurKm: number | undefined;
+  if (pire) {
+    const code = pire.tec?.causes?.[0]?.mainCauseCode;
+    cause = CAUSES[code] ?? CATEGORIES[pire.simpleCategory] ?? 'Perturbation';
+    // Où commence-t-elle, et sur combien de km ? (points de l'itinéraire)
+    const pts: { latitude: number; longitude: number }[] = (route.legs ?? []).flatMap((l: any) => l.points ?? []);
+    const a = pts[pire.startPointIndex];
+    if (a) {
+      ou = { lat: a.latitude, lon: a.longitude };
+      let m = 0;
+      for (let i = pire.startPointIndex; i < Math.min(pire.endPointIndex, pts.length - 1); i++) m += metres(pts[i], pts[i + 1]);
+      if (m >= 300) longueurKm = Math.round(m / 100) / 10;
+    }
+  }
+  const fermee = sections.some((x) => x.simpleCategory === 'ROAD_CLOSURE');
+  const accident = sections.some((x) => x.tec?.causes?.some((c: any) => c.mainCauseCode === 2));
+
+  // Seuil qui s'adapte : au moins 5 min, ou 20 % du trajet habituel. Un accident compte dès 3 min.
+  const seuil = Math.max(5, Math.round(habituelMinutes * 0.2));
+  const alerte = fermee || retardMinutes >= seuil || (accident && retardMinutes >= 3);
+
+  return { minutes, normalMinutes, habituelMinutes, retardMinutes, cause, fermee, accident, alerte, seuil, ou, longueurKm };
+}
+
+function metres(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const r = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * r * Math.cos(((a.latitude + b.latitude) / 2) * r);
+  const y = (b.latitude - a.latitude) * r;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}

@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "bivio",
+    "slug": "bivio",
+    "owner": "ploutche",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "runtimeVersion": { "policy": "appVersion" },
+    "updates": { "url": "https://u.expo.dev/4b68e976-9e2d-4d45-99c6-dd8e846688bf" },
+    "ios": {
+      "bundleIdentifier": "ch.bonnant.bivio",
+      "supportsTablet": false,
+      "infoPlist": {
+        "UIBackgroundModes": ["location", "fetch", "processing"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "ch.bonnant.bivio",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "POST_NOTIFICATIONS"]
+    },
+    "web": { "favicon": "./assets/favicon.png" },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "bivio vérifie ta route quand tu pars, pour te prévenir d'un accident ou d'un bouchon. Ta position reste sur ton téléphone.",
+          "locationWhenInUsePermission": "bivio utilise ta position pour trouver ta maison.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-notifications",
+      "expo-background-task",
+      [
+        "expo-splash-screen",
+        { "image": "./assets/splash-icon.png", "imageWidth": 160, "resizeMode": "contain", "backgroundColor": "#F5F4F0" }
+      ]
+    ],
+    "extra": { "eas": { "projectId": "4b68e976-9e2d-4d45-99c6-dd8e846688bf" } }
+  }
+}
