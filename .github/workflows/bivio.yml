@@ -48,7 +48,12 @@ jobs:
 
       - name: Mise à jour du téléphone
         if: ${{ !inputs.build }}
-        run: eas update --branch preview --environment preview --message "${{ github.event.head_commit.message || 'manuel' }}" --non-interactive
+        env:
+          CLE_GITHUB: ${{ secrets.TOMTOM_KEY }}
+        run: |
+          # Clé TomTom : secret GitHub TOMTOM_KEY s'il existe, sinon la variable Expo (environnement preview).
+          if [ -n "$CLE_GITHUB" ]; then export EXPO_PUBLIC_TOMTOM_KEY="$CLE_GITHUB"; echo "Clé TomTom : secret GitHub"; fi
+          eas update --branch preview --environment preview --message "${{ github.event.head_commit.message || 'manuel' }}" --non-interactive
 
       - name: Nouvelle app complète
         if: ${{ inputs.build }}
