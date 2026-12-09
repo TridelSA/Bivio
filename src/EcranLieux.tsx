@@ -32,11 +32,25 @@ type Props = {
 
 export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset }: Props) {
   const lieux = etat.lieux.filter((l) => l.statut === 'maison' || l.statut === 'garde');
-  const [ouvert, setOuvert] = useState<string | null>(null);
-  const [ajout, setAjout] = useState(false);
+  const [fiche, setFiche] = useState<string | 'nouveau' | null>(null); // lieu ouvert en grand
   const [ajoutHoraire, setAjoutHoraire] = useState(false);
   const [journal, setJournal] = useState(false);
   const [import_, setImport] = useState<string | null>(null);
+
+  if (fiche) {
+    const lieu = fiche === 'nouveau' ? undefined : etat.lieux.find((l) => l.id === fiche);
+    return (
+      <FicheLieu
+        lieu={lieu}
+        seuleMaison={!!lieu && lieu.statut === 'maison' && etat.lieux.filter((x) => x.statut === 'maison').length === 1}
+        onRenommer={(nom) => lieu && onChange((e) => { const x = e.lieux.find((y) => y.id === lieu.id); if (x) { x.nom = nom; x.manuel = true; } })}
+        onDeplacer={(p, adresse) => lieu && onChange((e) => { deplacerLieu(e, lieu.id, p, adresse); const x = e.lieux.find((y) => y.id === lieu.id); if (x) x.manuel = true; })}
+        onCreer={(p, nom, maison, adresse) => { onChange((e) => { ajouterLieu(e, p, nom, maison, adresse); }); setFiche(null); }}
+        onSupprimer={() => { if (lieu) onChange((e) => supprimerLieu(e, lieu.id)); setFiche(null); }}
+        onFermer={() => setFiche(null)}
+      />
+    );
+  }
 
   return (
     <Page>
@@ -55,11 +69,11 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
         </View>
       )}
 
-      {/* Lieux */}
+      {/* Lieux : une liste comme dans Réglages. Toucher un lieu l'ouvre en grand. */}
       <View style={{ gap: 8 }}>
-        {lieux.map((l) => (
-          <View key={l.id} style={{ backgroundColor: C.blanc, borderRadius: 18, overflow: 'hidden' }}>
-            <Pressable onPress={() => setOuvert(ouvert === l.id ? null : l.id)} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 }}>
+        <View style={{ backgroundColor: C.blanc, borderRadius: 18, overflow: 'hidden' }}>
+          {lieux.map((l, i) => (
+            <Pressable key={l.id} onPress={() => setFiche(l.id)} style={({ pressed }) => ({ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, backgroundColor: pressed ? C.fond : C.blanc, borderTopWidth: i ? 1 : 0, borderTopColor: C.ligne })}>
               <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: l.statut === 'maison' ? C.encre : C.fond, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontWeight: '700', color: l.statut === 'maison' ? C.blanc : C.encre }}>{nomLieu(l).slice(0, 1).toUpperCase()}</Text>
               </View>
@@ -67,26 +81,16 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
                 <Text style={{ fontSize: 16, fontWeight: '600', color: C.encre }}>{nomLieu(l)}{!l.manuel && l.statut !== 'maison' ? <Text style={{ fontSize: 13, fontWeight: '400', color: C.gris }}>  appris</Text> : null}</Text>
                 <Adresse lieu={l} />
               </View>
-              <Text style={{ fontSize: 22, color: C.pale, transform: [{ rotate: ouvert === l.id ? '90deg' : '0deg' }] }}>›</Text>
+              <Text style={{ fontSize: 24, color: C.pale }}>›</Text>
             </Pressable>
-            {ouvert === l.id ? (
-              <EditionLieu
-                lieu={l}
-                seuleMaison={l.statut === 'maison' && etat.lieux.filter((x) => x.statut === 'maison').length === 1}
-                onRenommer={(nom) => onChange((e) => { const x = e.lieux.find((y) => y.id === l.id); if (x) { x.nom = nom; x.manuel = true; } })}
-                onDeplacer={(p, adresse) => onChange((e) => deplacerLieu(e, l.id, p, adresse))}
-                onSupprimer={() => { setOuvert(null); onChange((e) => supprimerLieu(e, l.id)); }}
-              />
-            ) : null}
-          </View>
-        ))}
-        {ajout ? (
-          <AjoutLieu onAnnuler={() => setAjout(false)} onAjouter={(p, nom, maison, adresse) => { setAjout(false); onChange((e) => { ajouterLieu(e, p, nom, maison, adresse); }); }} />
-        ) : (
-          <Pressable onPress={() => setAjout(true)} style={{ height: 52, borderRadius: 18, borderWidth: 2, borderStyle: 'dashed', borderColor: '#CFCCC4', alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: 16, fontWeight: '600', color: C.gris }}>+ Ajouter un lieu</Text>
+          ))}
+          <Pressable onPress={() => setFiche('nouveau')} style={({ pressed }) => ({ height: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, backgroundColor: pressed ? C.fond : C.blanc, borderTopWidth: lieux.length ? 1 : 0, borderTopColor: C.ligne })}>
+            <View style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: C.ligne, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 18, color: C.gris, marginTop: -2 }}>+</Text>
+            </View>
+            <Text style={{ fontSize: 16, fontWeight: '600', color: C.gris }}>Ajouter un lieu</Text>
           </Pressable>
-        )}
+        </View>
       </View>
 
       {/* Horaires */}
@@ -189,98 +193,141 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
   );
 }
 
-/* ---------- Modifier un lieu ---------- */
+/* ---------- Un lieu, en grand ---------- */
 
-function EditionLieu({ lieu, seuleMaison, onRenommer, onDeplacer, onSupprimer }: {
-  lieu: Lieu; seuleMaison: boolean; onRenommer: (n: string) => void; onDeplacer: (p: Point, adresse?: string) => void; onSupprimer: () => void;
+function FicheLieu({ lieu, seuleMaison, onRenommer, onDeplacer, onCreer, onSupprimer, onFermer }: {
+  lieu?: Lieu;
+  seuleMaison: boolean;
+  onRenommer: (n: string) => void;
+  onDeplacer: (p: Point, adresse?: string) => void;
+  onCreer: (p: Point, nom: string, maison: boolean, adresse?: string) => void;
+  onSupprimer: () => void;
+  onFermer: () => void;
 }) {
-  const [nom, setNom] = useState(nomLieu(lieu));
-  const [deplacer, setDeplacer] = useState(false);
-  return (
-    <View style={{ padding: 16, paddingTop: 4, gap: 10, borderTopWidth: 1, borderTopColor: C.ligne }}>
-      <Text style={etiquette}>Nom</Text>
-      <TextInput value={nom} onChangeText={setNom} onEndEditing={() => nom.trim() && onRenommer(nom.trim())} style={champ} />
-      {deplacer ? (
-        <>
-          <Text style={etiquette}>Nouvelle adresse</Text>
-          <ChoixPosition onPoint={(p, adresse) => { setDeplacer(false); onDeplacer(p, adresse); }} />
-          <Petit texte="Annuler" onPress={() => setDeplacer(false)} />
-        </>
-      ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Petit texte="Changer l'adresse" onPress={() => setDeplacer(true)} />
-          {!seuleMaison ? (
-            <Petit
-              texte="Supprimer"
-              rouge
-              onPress={() => Alert.alert(`Supprimer ${nomLieu(lieu)} ?`, 'Ses trajets et horaires seront effacés.', [
-                { text: 'Annuler', style: 'cancel' },
-                { text: 'Supprimer', style: 'destructive', onPress: onSupprimer },
-              ])}
-            />
-          ) : null}
-        </View>
-      )}
-    </View>
-  );
-}
-
-/* ---------- Ajouter un lieu ---------- */
-
-function AjoutLieu({ onAjouter, onAnnuler }: { onAjouter: (p: Point, nom: string, maison: boolean, adresse?: string) => void; onAnnuler: () => void }) {
-  const [nom, setNom] = useState('');
+  const nouveau = !lieu;
+  const [nom, setNom] = useState(lieu ? nomLieu(lieu) : '');
   const [maison, setMaison] = useState(false);
+  const [vu, setVu] = useState(''); // « Enregistré » un instant après un changement
+  const choisir = (p: Point, adresse?: string, nomTrouve?: string) => {
+    if (nouveau) onCreer(p, nom.trim() || nomTrouve || (maison ? 'Maison' : 'Lieu'), maison, adresse);
+    else { onDeplacer(p, adresse); setVu('Adresse enregistrée'); }
+  };
   return (
-    <View style={{ backgroundColor: C.blanc, borderRadius: 18, padding: 16, gap: 12 }}>
-      <TextInput value={nom} onChangeText={setNom} placeholder="Nom (Grimpe, Parents, Chalet…)" placeholderTextColor="#9A9DA3" style={champ} />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Puce texte="Lieu" actif={!maison} onPress={() => setMaison(false)} />
-        <Puce texte="Maison" actif={maison} onPress={() => setMaison(true)} />
+    <Page>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Retour onPress={() => { if (!nouveau && nom.trim() && nom.trim() !== nomLieu(lieu!)) onRenommer(nom.trim()); onFermer(); }} />
+        <Text style={{ fontSize: 15, fontWeight: '600', color: C.gris }}>{nouveau ? 'Nouveau lieu' : lieu!.statut === 'maison' ? 'Maison' : 'Lieu'}</Text>
       </View>
-      <ChoixPosition onPoint={(p, adresse) => onAjouter(p, nom.trim() || (maison ? 'Maison' : 'Lieu'), maison, adresse)} />
-      <Petit texte="Annuler" onPress={onAnnuler} />
-    </View>
+
+      {/* Le nom, en grand : on tape dessus pour le changer */}
+      <TextInput
+        value={nom}
+        onChangeText={setNom}
+        onEndEditing={() => { if (!nouveau && nom.trim()) { onRenommer(nom.trim()); setVu('Nom enregistré'); } }}
+        placeholder="Nom du lieu"
+        placeholderTextColor={C.pale}
+        style={{ fontSize: 34, fontWeight: '700', color: C.encre, letterSpacing: -0.8, paddingVertical: 4 }}
+      />
+
+      {nouveau ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Puce texte="Lieu" actif={!maison} onPress={() => setMaison(false)} />
+          <Puce texte="Maison" actif={maison} onPress={() => setMaison(true)} />
+        </View>
+      ) : null}
+
+      <View style={{ gap: 8 }}>
+        <Text style={etiquette}>Adresse</Text>
+        <ChampAdresse lieu={lieu} onPoint={choisir} />
+        {vu ? <Text style={{ fontSize: 14, color: C.gris }}>✓ {vu}</Text> : null}
+      </View>
+
+      <View style={{ flexGrow: 1 }} />
+      {!nouveau && !seuleMaison ? (
+        <Pressable
+          onPress={() => Alert.alert(`Supprimer ${nomLieu(lieu!)} ?`, 'Ses trajets et horaires seront effacés.', [
+            { text: 'Annuler', style: 'cancel' },
+            { text: 'Supprimer', style: 'destructive', onPress: onSupprimer },
+          ])}
+          style={{ height: 52, borderRadius: 26, backgroundColor: C.blanc, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: '600', color: C.rouge }}>Supprimer ce lieu</Text>
+        </Pressable>
+      ) : null}
+    </Page>
   );
 }
 
-/* Choisir un endroit : recherche d'adresse ou position actuelle. */
-function ChoixPosition({ onPoint }: { onPoint: (p: Point, adresse?: string) => void }) {
-  const [texte, setTexte] = useState('');
+/*
+  Le champ d'adresse montre l'adresse actuelle. On la corrige comme un texte :
+  les propositions apparaissent pendant qu'on tape ; en toucher une l'enregistre.
+*/
+function ChampAdresse({ lieu, onPoint }: { lieu?: Lieu; onPoint: (p: Point, adresse?: string, nom?: string) => void }) {
+  const actuelle = useAdresse(lieu);
+  const [texte, setTexte] = useState<string | null>(null); // null = pas encore touché : on montre l'actuelle
   const [res, setRes] = useState<Resultat[]>([]);
   const [msg, setMsg] = useState('');
-  const chercher = async () => {
-    if (texte.trim().length < 3) return;
-    setMsg('');
-    try {
-      const r = await chercherLieu(texte.trim());
-      setRes(r);
-      if (!r.length) setMsg('Rien trouvé. Ajoute la ville.');
-    } catch {
-      setMsg('Recherche indisponible.');
-    }
-  };
+  const valeur = texte ?? actuelle;
+
+  useEffect(() => {
+    if (texte === null || texte.trim().length < 3) { setRes([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const r = await chercherLieu(texte.trim());
+        setRes(r.slice(0, 5));
+        setMsg(r.length ? '' : 'Rien trouvé. Ajoute la ville.');
+      } catch {
+        setMsg('Recherche indisponible pour le moment.');
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [texte]);
+
   const ici = async () => {
     setMsg('');
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') { setMsg('Sans ta position, tape plutôt l\'adresse.'); return; }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      onPoint({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      setTexte(null); setRes([]);
+      onPoint(p, undefined);
     } catch {
       setMsg('Position introuvable.');
     }
   };
+
   return (
     <View style={{ gap: 8 }}>
-      <TextInput value={texte} onChangeText={setTexte} onSubmitEditing={chercher} placeholder="Adresse ou nom du lieu" placeholderTextColor="#9A9DA3" returnKeyType="search" style={champ} />
-      {res.map((r, i) => (
-        <Pressable key={i} onPress={() => onPoint(r.point, [r.nom, r.detail].filter(Boolean).join(', '))} style={{ padding: 12, borderRadius: 14, backgroundColor: C.fond }}>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: C.encre }}>{r.nom}</Text>
-          {r.detail ? <Text style={{ fontSize: 13, color: C.gris }}>{r.detail}</Text> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.blanc, borderRadius: 16, paddingLeft: 14 }}>
+        <TextInput
+          value={valeur}
+          onChangeText={setTexte}
+          onFocus={() => { if (texte === null) setTexte(actuelle); }}
+          placeholder="Rue, ville…"
+          placeholderTextColor={C.pale}
+          selectTextOnFocus
+          style={{ flex: 1, height: 52, fontSize: 16, color: C.encre }}
+        />
+        <Pressable onPress={ici} accessibilityLabel="Utiliser ma position" hitSlop={6} style={{ height: 52, paddingHorizontal: 14, justifyContent: 'center' }}>
+          <Text style={{ fontSize: 14, fontWeight: '600', color: C.encre }}>Ici</Text>
         </Pressable>
-      ))}
-      {msg ? <Text style={{ fontSize: 14, color: C.rouge }}>{msg}</Text> : null}
-      <Petit texte="Je suis ici" onPress={ici} />
+      </View>
+      {res.length ? (
+        <View style={{ backgroundColor: C.blanc, borderRadius: 16, overflow: 'hidden' }}>
+          {res.map((r, i) => (
+            <Pressable
+              key={i}
+              onPress={() => { const a = [r.nom, r.detail].filter(Boolean).join(', '); setTexte(null); setRes([]); onPoint(r.point, a, r.nom); }}
+              style={({ pressed }) => ({ padding: 14, backgroundColor: pressed ? C.fond : C.blanc, borderTopWidth: i ? 1 : 0, borderTopColor: C.ligne })}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '600', color: C.encre }}>{r.nom}</Text>
+              {r.detail ? <Text style={{ fontSize: 13, color: C.gris }}>{r.detail}</Text> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {msg ? <Text style={{ fontSize: 14, color: C.gris }}>{msg}</Text> : null}
     </View>
   );
 }
@@ -381,10 +428,11 @@ function ChoixHeure({ minute, onChange }: { minute: number; onChange: (m: number
   );
 }
 
-/* L'adresse d'un lieu, en petit sous son nom. Celle choisie, sinon retrouvée d'après le point. */
-function Adresse({ lieu }: { lieu: Lieu }) {
-  const [texte, setTexte] = useState(lieu.adresse ?? '');
+/* L'adresse d'un lieu : celle choisie, sinon retrouvée d'après le point. */
+function useAdresse(lieu?: Lieu): string {
+  const [texte, setTexte] = useState(lieu?.adresse ?? '');
   useEffect(() => {
+    if (!lieu) return;
     if (lieu.adresse) { setTexte(lieu.adresse); return; }
     let vivant = true;
     Location.reverseGeocodeAsync({ latitude: lieu.lat, longitude: lieu.lon })
@@ -396,6 +444,11 @@ function Adresse({ lieu }: { lieu: Lieu }) {
       })
       .catch(() => {});
     return () => { vivant = false; };
-  }, [lieu.adresse, lieu.lat, lieu.lon]);
+  }, [lieu?.adresse, lieu?.lat, lieu?.lon]);
+  return texte;
+}
+
+function Adresse({ lieu }: { lieu: Lieu }) {
+  const texte = useAdresse(lieu);
   return texte ? <Text numberOfLines={1} style={{ fontSize: 13, color: C.gris }}>{texte}</Text> : null;
 }
