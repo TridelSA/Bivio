@@ -18,11 +18,13 @@ permissions:
 jobs:
   publier:
     runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Créer le projet Expo (première fois seulement)
         if: ${{ hashFiles('package.json') == '' }}
@@ -41,10 +43,8 @@ jobs:
       - name: Installer
         run: npm ci
 
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Installer EAS
+        run: npm install -g eas-cli
 
       - name: Mise à jour du téléphone
         if: ${{ !inputs.build }}
