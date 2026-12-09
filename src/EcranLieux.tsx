@@ -8,6 +8,7 @@ import {
 import type { Point } from './storage';
 import { chercherLieu, type Resultat } from './tomtom';
 import { Bouton, C, Logo, Page, Retour, T } from './ui';
+import { texteVersion } from './version';
 const JOURS = ['D', 'L', 'M', 'M', 'J', 'V', 'S']; // index = getDay()
 const ORDRE = [1, 2, 3, 4, 5, 6, 0];                // lundi d'abord
 const NOMS_JOURS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
@@ -140,6 +141,7 @@ export function EcranLieux({ etat, onChange, onFermer, accueil, onEssai, onReset
           {onReset ? <Lien texte="Tout effacer" onPress={onReset} /> : null}
         </View>
       )}
+      {!accueil ? <Text style={{ textAlign: 'center', fontSize: 12, color: C.pale, marginTop: -16 }}>{texteVersion()}</Text> : null}
       {journal ? (
         <View style={{ backgroundColor: C.blanc, borderRadius: 18, padding: 16, gap: 8 }}>
           {(etat.journal ?? []).length === 0 ? <Text style={{ fontSize: 14, color: C.gris }}>Rien pour l'instant.</Text> : null}

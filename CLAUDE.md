@@ -83,3 +83,8 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 - Plus de notification « Nouveau repère » ni de carte à valider : un lieu vu 2 jours différents est gardé tout seul (supprimable dans Lieux). Les « proposés » existants passent en gardés.
 - Rien n'est appris à moins de 600 m d'une maison (place de parc, rue d'à côté) ; ceux déjà appris là sont oubliés.
 - « bivio a ajusté un horaire » : plus de notification, seulement le Journal. Règle : les notifications ne parlent que de la route.
+
+## Dépôt GitHub et mises à jour (9 déc. 2026)
+- Dépôt TridelSA/Bivio. Chaque push sur main → GitHub Actions → `eas update` (branche preview) : le téléphone se met à jour à la réouverture. « Run workflow » + case build → nouvelle app complète (seulement si un module natif change).
+- Clé TomTom : variable Expo EXPO_PUBLIC_TOMTOM_KEY (environnement preview) ; `src/config.ts` ne contient plus de secret.
+- **À chaque envoi : augmenter `VERSION` de 1 dans `src/version.ts`.** Le numéro s'affiche en bas de l'écran Lieux (« bivio 12 · 9.12 08:20 »).
