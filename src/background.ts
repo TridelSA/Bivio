@@ -247,16 +247,21 @@ TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
   if (eventType !== Location.GeofencingEventType.Exit) return null;
   const lieu = e.lieux.find((l) => l.id === region.identifier);
   if (!lieu) return null;
+  // iOS signale aussi « dehors » pour chaque zone au moment où on les (ré)inscrit.
+  // On ne compte une sortie que si on était vraiment à ce lieu, et qu'on n'y est plus.
+  if (!e.ancre || distanceM(e.ancre, lieu) >= RAYON_LIEU_M) return null;
+  if (derniere && distanceM(derniere, lieu) < 150) return null;
   const ici: Point = derniere ?? { lat: lieu.lat, lon: lieu.lon };
   const dureeMin = e.ancre && distanceM(e.ancre, lieu) < RAYON_LIEU_M ? (Date.now() - e.ancre.depuis) / 60_000 : 0;
   noter(e, `Sortie de ${nomLieu(lieu)}`);
   await auDepart(e, lieu, ici, Date.now(), dureeMin);
   return e;
   });
-  if (relancer) await demarrerSurveillance(relancer).catch(() => {}); // relance le suivi s'il s'était arrêté
+  void relancer; // ne PAS réinscrire les zones ici : iOS renverrait aussitôt des « sorties » → boucle (bug du 9 déc.)
 });
 
 /* À appeler à chaque ouverture de l'app : relance tout ce qui doit tourner, sans jamais planter. */
+let zonesInscrites = '';
 export async function demarrerSurveillance(e: Etat) {
   const bg = await Location.getBackgroundPermissionsAsync();
   if (bg.status !== 'granted') return;
@@ -280,7 +285,13 @@ export async function demarrerSurveillance(e: Etat) {
   if (e.parking) {
     zones.push({ identifier: 'parking', latitude: e.parking.lat, longitude: e.parking.lon, radius: RAYON_PARKING_M, notifyOnEnter: true, notifyOnExit: true });
   }
-  if (zones.length) await Location.startGeofencingAsync(TACHE_REPERES, zones);
+  // Réinscrire les zones seulement si elles ont changé (chaque inscription fait réagir iOS).
+  const sig = JSON.stringify(zones.map((z) => [z.identifier, z.latitude.toFixed(4), z.longitude.toFixed(4)]));
+  const actives = await Location.hasStartedGeofencingAsync(TACHE_REPERES).catch(() => false);
+  if (zones.length && (sig !== zonesInscrites || !actives)) {
+    await Location.startGeofencingAsync(TACHE_REPERES, zones);
+    zonesInscrites = sig;
+  }
 
   const inscrite = await TaskManager.isTaskRegisteredAsync(TACHE_HORAIRES).catch(() => false);
   if (!inscrite) await BackgroundTask.registerTaskAsync(TACHE_HORAIRES, { minimumInterval: 15 }).catch(() => {});

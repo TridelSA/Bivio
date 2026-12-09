@@ -89,3 +89,7 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 - Clé TomTom : variable Expo EXPO_PUBLIC_TOMTOM_KEY (environnement preview) ; `src/config.ts` ne contient plus de secret.
 - **À chaque envoi : augmenter `VERSION` de 1 dans `src/version.ts`.** Le numéro s'affiche en bas de l'écran Lieux (« bivio 12 · 9.12 08:20 »).
 - À l'ouverture et au retour dans l'app, `appliquerMiseAJour()` télécharge et applique aussitôt une mise à jour disponible (une seule ouverture suffit).
+
+## v16 (9 déc. 2026) — boucle « Sortie de Maison / Travail »
+- Cause : la tâche des zones iOS réinscrivait les zones après chaque événement ; à chaque inscription iOS renvoie « dehors » pour toutes les zones → nouvel événement → boucle (Journal inondé à 22:41).
+- Correctifs : plus de réinscription depuis la tâche des zones ; demarrerSurveillance ne réinscrit que si les zones ont changé ; une sortie ne compte que si le repère actuel (ancre) est ce lieu et que la dernière position en est à plus de 150 m.
