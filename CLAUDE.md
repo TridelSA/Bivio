@@ -93,3 +93,7 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 ## v16 (9 déc. 2026) — boucle « Sortie de Maison / Travail »
 - Cause : la tâche des zones iOS réinscrivait les zones après chaque événement ; à chaque inscription iOS renvoie « dehors » pour toutes les zones → nouvel événement → boucle (Journal inondé à 22:41).
 - Correctifs : plus de réinscription depuis la tâche des zones ; demarrerSurveillance ne réinscrit que si les zones ont changé ; une sortie ne compte que si le repère actuel (ancre) est ce lieu et que la dernière position en est à plus de 150 m.
+
+## v17 (9 déc. 2026) — encore des « Sortie de Travail » en rafale
+- Le filtre v16 laissait passer : l'ancre restait sur Travail et la « dernière position connue » pouvait être vieille. Maintenant : position fraîche (≤ 2 min, sinon demande, 8 s max), il faut être à ≥ 250 m du lieu, et UNE seule sortie par visite (`e.sorties[lieu]` ; une nouvelle n'est comptée qu'après un nouveau repère posé sur le lieu).
+- demarrerSurveillance : un seul démarrage à la fois.

@@ -55,6 +55,7 @@ export type Etat = {
   autoAjuste?: boolean; // false = ne jamais toucher aux horaires donnés
   horsAncre?: number; // positions de suite loin du repère actuel (évite les faux départs du GPS en intérieur)
   dernierControle?: { dest: string; t: number };
+  sorties?: Record<string, number>; // lieu → heure de la dernière sortie comptée
   avantDepart?: Record<string, string>; // « de>vers » → jour du dernier contrôle anticipé
   lieux: Lieu[];
   trajets: Navette[];

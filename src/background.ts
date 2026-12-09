@@ -228,9 +228,15 @@ TaskManager.defineTask(TACHE_POSITION, async ({ data, error }) => {
 TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
   if (error || !data) return;
   const { eventType, region } = data as { eventType: Location.GeofencingEventType; region: Location.LocationRegion };
+  // Position FRAÎCHE (la « dernière connue » peut dater de plusieurs heures et tromper le filtre).
   let derniere: Point | undefined;
   try {
-    const pos = await Location.getLastKnownPositionAsync();
+    const pos =
+      (await Location.getLastKnownPositionAsync({ maxAge: 2 * 60_000, requiredAccuracy: 200 })) ??
+      (await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise<null>((r) => setTimeout(() => r(null), 8000)),
+      ]));
     if (pos) derniere = { lat: pos.coords.latitude, lon: pos.coords.longitude };
   } catch {}
   const relancer = await avecEtat(async (e) => {
@@ -250,7 +256,11 @@ TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
   // iOS signale aussi « dehors » pour chaque zone au moment où on les (ré)inscrit.
   // On ne compte une sortie que si on était vraiment à ce lieu, et qu'on n'y est plus.
   if (!e.ancre || distanceM(e.ancre, lieu) >= RAYON_LIEU_M) return null;
-  if (derniere && distanceM(derniere, lieu) < 150) return null;
+  if (!derniere || distanceM(derniere, lieu) < 250) return null; // pas de position sûre, ou encore sur place
+  // Une seule sortie par visite : il faut être revenu au lieu (nouveau repère) pour en compter une autre.
+  const deja = e.sorties?.[lieu.id];
+  if (deja && e.ancre.depuis <= deja) return null;
+  e.sorties = { ...(e.sorties ?? {}), [lieu.id]: Date.now() };
   const ici: Point = derniere ?? { lat: lieu.lat, lon: lieu.lon };
   const dureeMin = e.ancre && distanceM(e.ancre, lieu) < RAYON_LIEU_M ? (Date.now() - e.ancre.depuis) / 60_000 : 0;
   noter(e, `Sortie de ${nomLieu(lieu)}`);
@@ -262,7 +272,13 @@ TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
 
 /* À appeler à chaque ouverture de l'app : relance tout ce qui doit tourner, sans jamais planter. */
 let zonesInscrites = '';
-export async function demarrerSurveillance(e: Etat) {
+let demarrage: Promise<void> | null = null;
+/* Un seul démarrage à la fois (l'écran l'appelle parfois plusieurs fois de suite). */
+export function demarrerSurveillance(e: Etat): Promise<void> {
+  if (!demarrage) demarrage = demarrer(e).finally(() => { demarrage = null; });
+  return demarrage;
+}
+async function demarrer(e: Etat) {
   const bg = await Location.getBackgroundPermissionsAsync();
   if (bg.status !== 'granted') return;
 
