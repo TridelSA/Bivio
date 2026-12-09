@@ -88,3 +88,4 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 - Dépôt TridelSA/Bivio. Chaque push sur main → GitHub Actions → `eas update` (branche preview) : le téléphone se met à jour à la réouverture. « Run workflow » + case build → nouvelle app complète (seulement si un module natif change).
 - Clé TomTom : variable Expo EXPO_PUBLIC_TOMTOM_KEY (environnement preview) ; `src/config.ts` ne contient plus de secret.
 - **À chaque envoi : augmenter `VERSION` de 1 dans `src/version.ts`.** Le numéro s'affiche en bas de l'écran Lieux (« bivio 12 · 9.12 08:20 »).
+- À l'ouverture et au retour dans l'app, `appliquerMiseAJour()` télécharge et applique aussitôt une mise à jour disponible (une seule ouverture suffit).

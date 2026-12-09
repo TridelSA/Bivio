@@ -10,6 +10,7 @@ import {
 } from './src/apprentissage';
 import { controlerHoraires, demarrerSurveillance, envoyerNotification, texteAlerte } from './src/background';
 import { EcranLieux } from './src/EcranLieux';
+import { appliquerMiseAJour } from './src/version';
 import { Bouton, C, Centre, Logo, Page, T } from './src/ui';
 import { chargerConfig, effacerConfig, enregistrerConfig, type Config, type Point } from './src/storage';
 import { chercherLieu, verifierTrajet, type EtatTrajet, type Resultat } from './src/tomtom';
@@ -49,7 +50,8 @@ export default function App() {
 
   useEffect(() => {
     recharger();
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') recharger(); });
+    appliquerMiseAJour();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') { recharger(); appliquerMiseAJour(); } });
     return () => sub.remove();
   }, [recharger]);
 
