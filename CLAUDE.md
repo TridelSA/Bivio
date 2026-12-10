@@ -97,3 +97,8 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 ## v17 (9 déc. 2026) — encore des « Sortie de Travail » en rafale
 - Le filtre v16 laissait passer : l'ancre restait sur Travail et la « dernière position connue » pouvait être vieille. Maintenant : position fraîche (≤ 2 min, sinon demande, 8 s max), il faut être à ≥ 250 m du lieu, et UNE seule sortie par visite (`e.sorties[lieu]` ; une nouvelle n'est comptée qu'après un nouveau repère posé sur le lieu).
 - demarrerSurveillance : un seul démarrage à la fois.
+
+## v18 (10 déc. 2026) — « Devant toi » : alerte en roulant, sans destination
+- Idée de Thomas : sur l'autoroute ou une route évidente, prévenir d'un accident/bouchon/fermeture DEVANT pour pouvoir sortir à temps, même si bivio ne sait pas où l'on va.
+- `incidentsDevant()` (tomtom.ts) : API TomTom Traffic Incident Details (bbox d'un couloir de 15 km devant). Garde accidents, danger, gros bouchons (magnitude ≥ 2), route fermée, inondation, véhicule en panne ; ignore travaux et voies fermées. Incident retenu s'il commence devant (±30° du cap), entre 300 m et 15 km, et s'il va dans notre sens (géométrie ±70°, sinon c'est l'autre chaussée).
+- `regarderDevant()` (background.ts) : quand on roule > 50 km/h, au plus toutes les 2 min (ou après 1,5 km). Une notification par incident (« Accident dans 6,2 km · +12 min » / « A9 · Chexbres → Vevey »), répétée seulement s'il s'aggrave de 10 min. Journal : « Devant : … ».

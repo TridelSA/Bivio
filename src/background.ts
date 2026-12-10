@@ -8,7 +8,7 @@ import {
   departsHabituels, lieuProche, maison, minutesDe, noter, noterArret, observerDepart, presDUneMaison, texteHeure, nomLieu, oublier, oublierVoyages, surveille, type Etat, type Lieu,
 } from './apprentissage';
 import type { Point } from './storage';
-import { verifierTrajet, type EtatTrajet } from './tomtom';
+import { cap, incidentsDevant, verifierTrajet, type EtatTrajet } from './tomtom';
 
 export const TACHE_POSITION = 'bivio-position'; // suit les déplacements
 export const TACHE_REPERES = 'bivio-reperes';   // filet de sécurité : réveille l'app même si elle a été fermée
@@ -17,6 +17,7 @@ export const TACHE_HORAIRES = 'bivio-horaires'; // contrôle avant l'heure de d�
 const PRECISION_MAX_M = 100; // on ignore les positions trop floues (sinon faux départs)
 const VITESSE_VOITURE = 7; // m/s ≈ 25 km/h
 const VITESSE_PIED = 3;    // m/s ≈ 11 km/h
+const VITESSE_ROUTE = 14;  // m/s ≈ 50 km/h : on roule vraiment, on regarde devant
 const RAYON_PARKING_M = 200; // la voiture est à moins de 150 m du dernier point en voiture
 const PARKING_MIN = 10;    // garé depuis au moins 10 min avant d'annoncer
 
@@ -152,6 +153,7 @@ TaskManager.defineTask(TACHE_POSITION, async ({ data, error }) => {
 
   const relancer = await avecEtat(async (e) => {
   let parkingChange = false;
+  let rapide: Point | null = null; // dernier point roulé vite : on y regarde devant
   for (const loc of locations) {
     if ((loc.coords.accuracy ?? 999) > PRECISION_MAX_M) continue;
     const p = { lat: loc.coords.latitude, lon: loc.coords.longitude };
@@ -164,6 +166,10 @@ TaskManager.defineTask(TACHE_POSITION, async ({ data, error }) => {
     e.dernierPoint = { ...p, t };
     if (avant && t > avant.t) {
       const vitesse = distanceM(avant, p) / ((t - avant.t) / 1000); // m/s
+      if (vitesse > VITESSE_ROUTE) {
+        e.cap = (loc.coords.heading ?? -1) >= 0 ? loc.coords.heading! : cap(avant, p);
+        rapide = p;
+      }
       if (vitesse > VITESSE_VOITURE) {
         const demarre = !e.enVoiture;
         e.enVoiture = true;
@@ -216,6 +222,7 @@ TaskManager.defineTask(TACHE_POSITION, async ({ data, error }) => {
 
     await auDepart(e, lieu, p, t, dureeMin);
   }
+  if (rapide && e.enVoiture && e.cap != null) await regarderDevant(e, rapide, e.cap);
   const nbAvant = e.lieux.filter(surveille).length;
   oublier(e, Date.now());
   // Un repère oublié ne doit plus être surveillé par iOS non plus.
@@ -269,6 +276,31 @@ TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
   });
   void relancer; // ne PAS réinscrire les zones ici : iOS renverrait aussitôt des « sorties » → boucle (bug du 9 déc.)
 });
+
+/*
+  En roulant (> 50 km/h), sans connaître la destination : bivio regarde 15 km devant, dans ton sens,
+  toutes les 2 min au plus. Un accident, un gros bouchon ou une route fermée devant → une notification,
+  pour avoir le temps de sortir. Une seule fois par incident, sauf s'il s'aggrave de 10 min ou plus.
+*/
+async function regarderDevant(e: Etat, ici: Point, direction: number) {
+  const t = Date.now();
+  if (e.devant && t - e.devant.t < 2 * 60_000 && distanceM(e.devant, ici) < 1500) return;
+  const vus = Object.fromEntries(Object.entries(e.devant?.vus ?? {}).filter(([, v]) => t - v.t < 3 * 3600_000));
+  e.devant = { t, lat: ici.lat, lon: ici.lon, vus };
+  let liste;
+  try { liste = await incidentsDevant(ici, direction); } catch (err) { noter(e, `Devant : TomTom injoignable (${err})`); return; }
+  for (const inc of liste.slice(0, 2)) {
+    const vu = vus[inc.id];
+    if (vu && inc.retardMin < vu.retard + 10) continue;
+    vus[inc.id] = { t, retard: inc.retardMin };
+    const km = String(inc.km).replace('.', ',');
+    const titre = `${inc.quoi} dans ${km} km${!inc.fermee && inc.retardMin >= 1 ? ` · +${inc.retardMin} min` : ''}`;
+    const ou = inc.de && inc.vers ? `${inc.de} → ${inc.vers}` : inc.de ?? inc.vers;
+    const corps = [inc.route, ou].filter(Boolean).join(' · ') || 'Devant toi, dans ton sens';
+    noter(e, `Devant : ${titre}`);
+    await envoyerNotification(titre, corps);
+  }
+}
 
 /* À appeler à chaque ouverture de l'app : relance tout ce qui doit tourner, sans jamais planter. */
 let zonesInscrites = '';

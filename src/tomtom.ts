@@ -141,3 +141,61 @@ function metres(a: { latitude: number; longitude: number }, b: { latitude: numbe
   const y = (b.latitude - a.latitude) * r;
   return Math.sqrt(x * x + y * y) * 6371000;
 }
+
+
+/* ---------- Ce qui arrive DEVANT, sans connaître la destination ---------- */
+
+export type Incident = { id: string; quoi: string; km: number; retardMin: number; fermee: boolean; route?: string; de?: string; vers?: string };
+
+// Catégories TomTom gardées (les travaux et voies fermées planifiées sont ignorés).
+const ICONES: Record<number, string> = { 1: 'Accident', 3: 'Danger', 6: 'Bouchon', 8: 'Route fermée', 11: 'Inondation', 14: 'Véhicule en panne' };
+
+const RAD = Math.PI / 180;
+export function cap(a: Point, b: Point): number {
+  const y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD);
+  const x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+const ecart = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+const pt = (c: number[]): Point => ({ lat: c[1], lon: c[0] });
+const dist = (a: Point, b: Point) => metres({ latitude: a.lat, longitude: a.lon }, { latitude: b.lat, longitude: b.lon });
+
+/*
+  On regarde un couloir devant soi (portee km dans la direction où l'on roule).
+  Un incident compte s'il commence devant (±30°), entre 300 m et portee km,
+  et s'il va dans NOTRE sens (sinon c'est l'autre côté de l'autoroute).
+*/
+export async function incidentsDevant(ici: Point, direction: number, portee = 15): Promise<Incident[]> {
+  const loin = { lat: ici.lat + (portee / 111) * Math.cos(direction * RAD), lon: ici.lon + (portee / (111 * Math.cos(ici.lat * RAD))) * Math.sin(direction * RAD) };
+  const m = 0.03;
+  const bbox = [Math.min(ici.lon, loin.lon) - m, Math.min(ici.lat, loin.lat) - m, Math.max(ici.lon, loin.lon) + m, Math.max(ici.lat, loin.lat) + m].map((x) => x.toFixed(5)).join(',');
+  const fields = '{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,from,to,delay,roadNumbers}}}';
+  const url = `https://api.tomtom.com/traffic/services/5/incidentDetails?key=${TOMTOM_KEY}&bbox=${bbox}&fields=${encodeURIComponent(fields)}&language=fr-FR&timeValidityFilter=present`;
+  const json = await appeler(url);
+  const res: Incident[] = [];
+  for (const inc of json.incidents ?? []) {
+    const pr = inc.properties ?? {};
+    const quoi = ICONES[pr.iconCategory];
+    if (!quoi) continue;
+    if (pr.iconCategory === 6 && (pr.magnitudeOfDelay ?? 0) < 2) continue; // petit ralentissement : on se tait
+    const g = inc.geometry;
+    const coords: number[][] = g?.type === 'LineString' ? g.coordinates : g?.type === 'Point' ? [g.coordinates] : [];
+    if (!coords.length) continue;
+    const debut = pt(coords[0]);
+    const d = dist(ici, debut);
+    if (d < 300 || d > portee * 1000) continue;
+    if (ecart(cap(ici, debut), direction) > 30) continue;
+    if (coords.length > 1 && ecart(cap(debut, pt(coords[coords.length - 1])), direction) > 70) continue; // autre sens
+    res.push({
+      id: String(pr.id ?? `${debut.lat.toFixed(4)},${debut.lon.toFixed(4)}`),
+      quoi,
+      km: Math.round(d / 100) / 10,
+      retardMin: Math.round((pr.delay ?? 0) / 60),
+      fermee: pr.iconCategory === 8 || pr.magnitudeOfDelay === 4,
+      route: pr.roadNumbers?.[0],
+      de: pr.from,
+      vers: pr.to,
+    });
+  }
+  return res.sort((a, b) => a.km - b.km);
+}
