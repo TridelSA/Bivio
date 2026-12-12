@@ -278,27 +278,54 @@ TaskManager.defineTask(TACHE_REPERES, async ({ data, error }) => {
 });
 
 /*
-  En roulant (> 50 km/h), sans connaître la destination : bivio regarde 15 km devant, dans ton sens,
-  toutes les 2 min au plus. Un accident, un gros bouchon ou une route fermée devant → une notification,
-  pour avoir le temps de sortir. Une seule fois par incident, sauf s'il s'aggrave de 10 min ou plus.
+  En roulant (> 50 km/h) : bivio regarde ce qui arrive devant, toutes les minutes (ou chaque km).
+  1) Si on sait (ou devine) où tu vas — souvent la maison — on suit l'ITINÉRAIRE réel jusqu'à 40 km devant :
+     les virages ne comptent plus, l'alerte part tôt (« Bouchon dans 12 km »).
+  2) Sinon, on regarde un couloir de 20 km droit devant, dans ton sens.
+  Une seule notification par perturbation, sauf si elle s'aggrave de 10 min ou plus.
 */
 async function regarderDevant(e: Etat, ici: Point, direction: number) {
   const t = Date.now();
-  if (e.devant && t - e.devant.t < 2 * 60_000 && distanceM(e.devant, ici) < 1500) return;
+  if (e.devant && t - e.devant.t < 60_000 && distanceM(e.devant, ici) < 1000) return;
   const vus = Object.fromEntries(Object.entries(e.devant?.vus ?? {}).filter(([, v]) => t - v.t < 3 * 3600_000));
   e.devant = { t, lat: ici.lat, lon: ici.lon, vus };
+
+  const prevenir = async (cle: string, titre: string, corps: string, retard: number) => {
+    const vu = vus[cle];
+    if (vu && retard < vu.retard + 10) return;
+    vus[cle] = { t, retard };
+    noter(e, `Devant : ${titre}`);
+    await envoyerNotification(titre, corps);
+  };
+  const km = (x: number) => String(x).replace('.', ',');
+
+  // 1) Le long de l'itinéraire
+  const dest = (e.enRoute && e.lieux.find((l) => l.id === e.enRoute!.dest)) || maison(e, ici);
+  // On ne suit cet itinéraire que si on roule à peu près vers lui (sinon on regarderait derrière soi).
+  const versLui = dest ? Math.abs(((cap(ici, dest) - direction + 540) % 360) - 180) : 180;
+  if (dest && distanceM(ici, dest) > 3000 && versLui < 70) {
+    try {
+      const etat = await verifierTrajet(ici, dest);
+      const gros = (etat.devant ?? []).filter((b) => b.km <= 40 && (b.fermee || b.retardMin >= 3 || (b.quoi === 'Accident' && b.retardMin >= 1)));
+      for (const b of gros.slice(0, 2)) {
+        const endroit = await nomEndroit({ ou: b.ou } as EtatTrajet);
+        const titre = b.fermee ? `Route fermée dans ${km(b.km)} km` : `${b.quoi} dans ${km(b.km)} km · +${b.retardMin} min`;
+        const corps = [endroit, b.longueurKm ? `${km(b.longueurKm)} km` : '', `${nomLieu(dest)} en ${etat.minutes} min`].filter(Boolean).join(' · ');
+        await prevenir(`${b.ou.lat.toFixed(2)},${b.ou.lon.toFixed(2)}`, titre, corps, b.retardMin);
+      }
+      return;
+    } catch (err) {
+      noter(e, `Devant : itinéraire indisponible (${err})`);
+    }
+  }
+
+  // 2) Sans destination : couloir droit devant
   let liste;
   try { liste = await incidentsDevant(ici, direction); } catch (err) { noter(e, `Devant : TomTom injoignable (${err})`); return; }
   for (const inc of liste.slice(0, 2)) {
-    const vu = vus[inc.id];
-    if (vu && inc.retardMin < vu.retard + 10) continue;
-    vus[inc.id] = { t, retard: inc.retardMin };
-    const km = String(inc.km).replace('.', ',');
-    const titre = `${inc.quoi} dans ${km} km${!inc.fermee && inc.retardMin >= 1 ? ` · +${inc.retardMin} min` : ''}`;
+    const titre = `${inc.quoi} dans ${km(inc.km)} km${!inc.fermee && inc.retardMin >= 1 ? ` · +${inc.retardMin} min` : ''}`;
     const ou = inc.de && inc.vers ? `${inc.de} → ${inc.vers}` : inc.de ?? inc.vers;
-    const corps = [inc.route, ou].filter(Boolean).join(' · ') || 'Devant toi, dans ton sens';
-    noter(e, `Devant : ${titre}`);
-    await envoyerNotification(titre, corps);
+    await prevenir(inc.id, titre, [inc.route, ou].filter(Boolean).join(' · ') || 'Devant toi, dans ton sens', inc.retardMin);
   }
 }
 

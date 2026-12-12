@@ -13,7 +13,10 @@ export type EtatTrajet = {
   seuil: number;            // retard minimum pour prévenir
   ou?: Point;               // début de la perturbation principale
   longueurKm?: number;      // longueur de la perturbation
+  devant?: Bouchon[];       // toutes les perturbations le long de l'itinéraire, dans l'ordre
 };
+
+export type Bouchon = { km: number; retardMin: number; quoi: string; fermee: boolean; ou: Point; longueurKm?: number };
 
 // Codes de cause TPEG renvoyés par TomTom (les plus utiles).
 const CAUSES: Record<number, string> = {
@@ -125,6 +128,25 @@ async function calculer(de: Point, vers: Point): Promise<EtatTrajet> {
       if (m >= 300) longueurKm = Math.round(m / 100) / 10;
     }
   }
+  // Chaque perturbation, à combien de km devant (le long de la route, pas à vol d'oiseau).
+  const pts: { latitude: number; longitude: number }[] = (route.legs ?? []).flatMap((l: any) => l.points ?? []);
+  const cumul: number[] = [0];
+  for (let i = 1; i < pts.length; i++) cumul.push(cumul[i - 1] + metres(pts[i - 1], pts[i]));
+  const devant: Bouchon[] = sections
+    .filter((x) => pts[x.startPointIndex])
+    .map((x) => {
+      const code = x.tec?.causes?.[0]?.mainCauseCode;
+      const lg = (cumul[Math.min(x.endPointIndex, cumul.length - 1)] ?? 0) - (cumul[x.startPointIndex] ?? 0);
+      return {
+        km: Math.round((cumul[x.startPointIndex] ?? 0) / 100) / 10,
+        retardMin: Math.round((x.delayInSeconds ?? 0) / 60),
+        quoi: CAUSES[code] ?? CATEGORIES[x.simpleCategory] ?? 'Bouchon',
+        fermee: x.simpleCategory === 'ROAD_CLOSURE',
+        ou: { lat: pts[x.startPointIndex].latitude, lon: pts[x.startPointIndex].longitude },
+        longueurKm: lg >= 300 ? Math.round(lg / 100) / 10 : undefined,
+      };
+    })
+    .sort((a, b) => a.km - b.km);
   const fermee = sections.some((x) => x.simpleCategory === 'ROAD_CLOSURE');
   const accident = sections.some((x) => x.tec?.causes?.some((c: any) => c.mainCauseCode === 2));
 
@@ -132,7 +154,7 @@ async function calculer(de: Point, vers: Point): Promise<EtatTrajet> {
   const seuil = Math.max(5, Math.round(habituelMinutes * 0.2));
   const alerte = fermee || retardMinutes >= seuil || (accident && retardMinutes >= 3);
 
-  return { minutes, normalMinutes, habituelMinutes, retardMinutes, cause, fermee, accident, alerte, seuil, ou, longueurKm };
+  return { minutes, normalMinutes, habituelMinutes, retardMinutes, cause, fermee, accident, alerte, seuil, ou, longueurKm, devant };
 }
 
 function metres(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
@@ -165,7 +187,7 @@ const dist = (a: Point, b: Point) => metres({ latitude: a.lat, longitude: a.lon 
   Un incident compte s'il commence devant (±30°), entre 300 m et portee km,
   et s'il va dans NOTRE sens (sinon c'est l'autre côté de l'autoroute).
 */
-export async function incidentsDevant(ici: Point, direction: number, portee = 15): Promise<Incident[]> {
+export async function incidentsDevant(ici: Point, direction: number, portee = 20): Promise<Incident[]> {
   const loin = { lat: ici.lat + (portee / 111) * Math.cos(direction * RAD), lon: ici.lon + (portee / (111 * Math.cos(ici.lat * RAD))) * Math.sin(direction * RAD) };
   const m = 0.03;
   const bbox = [Math.min(ici.lon, loin.lon) - m, Math.min(ici.lat, loin.lat) - m, Math.max(ici.lon, loin.lon) + m, Math.max(ici.lat, loin.lat) + m].map((x) => x.toFixed(5)).join(',');
@@ -184,7 +206,7 @@ export async function incidentsDevant(ici: Point, direction: number, portee = 15
     const debut = pt(coords[0]);
     const d = dist(ici, debut);
     if (d < 300 || d > portee * 1000) continue;
-    if (ecart(cap(ici, debut), direction) > 30) continue;
+    if (ecart(cap(ici, debut), direction) > 45) continue;
     if (coords.length > 1 && ecart(cap(debut, pt(coords[coords.length - 1])), direction) > 70) continue; // autre sens
     res.push({
       id: String(pr.id ?? `${debut.lat.toFixed(4)},${debut.lon.toFixed(4)}`),

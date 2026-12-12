@@ -102,3 +102,7 @@ App mobile suisse (iPhone d'abord, Android ensuite) qui prévient **avant ou au 
 - Idée de Thomas : sur l'autoroute ou une route évidente, prévenir d'un accident/bouchon/fermeture DEVANT pour pouvoir sortir à temps, même si bivio ne sait pas où l'on va.
 - `incidentsDevant()` (tomtom.ts) : API TomTom Traffic Incident Details (bbox d'un couloir de 15 km devant). Garde accidents, danger, gros bouchons (magnitude ≥ 2), route fermée, inondation, véhicule en panne ; ignore travaux et voies fermées. Incident retenu s'il commence devant (±30° du cap), entre 300 m et 15 km, et s'il va dans notre sens (géométrie ±70°, sinon c'est l'autre chaussée).
 - `regarderDevant()` (background.ts) : quand on roule > 50 km/h, au plus toutes les 2 min (ou après 1,5 km). Une notification par incident (« Accident dans 6,2 km · +12 min » / « A9 · Chexbres → Vevey »), répétée seulement s'il s'aggrave de 10 min. Journal : « Devant : … ».
+
+## v19 (12 déc. 2026) — « Devant toi » trop tardif
+- Cause probable : couloir droit (±30°, 15 km) → sur une route qui tourne (A9 Chexbres), le bouchon sortait du cône jusqu'au dernier moment ; contrôle seulement toutes les 2 min.
+- Maintenant : d'abord le long de l'ITINÉRAIRE vers la destination suivie (enRoute) ou la maison (si à > 3 km) : `verifierTrajet().devant` liste chaque perturbation avec sa distance le long de la route ; alerte jusqu'à 40 km devant si retard ≥ 3 min, accident ≥ 1 min ou route fermée. Sinon couloir 20 km, ±45°. Contrôle chaque minute ou chaque km.
